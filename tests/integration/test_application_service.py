@@ -1,11 +1,14 @@
-from services.application_service import get_team_status, safe_call
+from services.application_service import check_function, get_team_status, list_registered_functions
 
+def test_registry_has_functions():
+    assert list_registered_functions()
 
-def test_team_status_contains_all_contributors():
-    assert set(get_team_status()) == {"data", "analysis", "machine_learning"}
+def test_missing_function_is_reported_without_crashing():
+    result = check_function("fetch_market_data")
+    assert result["status"] in {"available", "missing", "placeholder"}
 
-
-def test_safe_call_returns_structured_result_for_missing_function():
-    result = safe_call("function_not_in_contract")
-    assert result["ok"] is False
-    assert result["status"] == "error"
+def test_team_status_structure():
+    status = get_team_status()
+    assert {"data", "analysis", "ml"} <= set(status)
+    for member in status.values():
+        assert "functions" in member

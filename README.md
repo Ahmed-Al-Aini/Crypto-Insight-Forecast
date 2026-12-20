@@ -1,19 +1,15 @@
-# Crypto Insight Forecast
+# Crypto Insight Forecast — واجهات المشروع
 
-A modular cryptocurrency market analysis and forecasting application.
-
-## Run
+## التشغيل
 ```bash
-python -m pip install -r requirements.txt
+pip install -r requirements.txt
 streamlit run app.py
 ```
 
-## Team ownership
-- Data Engineer: `src/data/`
-- Data Analyst: `src/analysis/`
-- Machine Learning Engineer: `src/machine_learning/`
-- Integration/UI owner: `app.py`, `ui/`, `services/`
+## الصفحات
+Dashboard، بيانات السوق، التحليل الفني، تحليل السوق، التجميع الذكي، التنبؤ، تقييم النماذج، التقارير والتنزيل.
 
-Read `docs/ARCHITECTURE.md` and `docs/API_CONTRACTS.md` before coding.
-The Python modules currently contain starter contracts; `NotImplementedError`
-means the assigned implementation has not yet been delivered.
+## مبدأ التصميم
+جميع الصفحات جاهزة لاستقبال البيانات من طبقة `services/application_service.py`. عند غياب الدوال تظهر حالات توضيحية بدلاً من بيانات مصطنعة أو أخطاء غير معالجة.
+
+راجع `docs/PAGE_INTEGRATION_GUIDE.md` قبل دمج وظائف أعضاء الفريق.

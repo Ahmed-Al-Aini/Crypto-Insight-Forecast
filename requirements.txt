@@ -1,7 +1,2 @@
-streamlit
-pandas
-numpy
-yfinance
-plotly
-scikit-learn
-pytest
+streamlit>=1.40
+pandas>=2.2

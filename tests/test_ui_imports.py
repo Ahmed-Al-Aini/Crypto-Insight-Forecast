@@ -1,0 +1,9 @@
+def test_page_modules_importable():
+    import ui.dashboard
+    import ui.market_data
+    import ui.technical_analysis
+    import ui.market_analysis
+    import ui.clustering
+    import ui.forecasting
+    import ui.model_evaluation
+    import ui.reports
