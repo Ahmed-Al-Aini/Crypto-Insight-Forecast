@@ -1,34 +1,49 @@
-import streamlit as st
 import pandas as pd
-from ui.common import page_header,panel_open,panel_close,run_and_display,function_hint
+import streamlit as st
+
+from ui.common import function_hint, page_header, panel_close, panel_open, run_and_display
+
+RESULT_KEY = "forecast_result"
+
 
 def render():
-    page_header("التنبؤ بالأسعار","توليد توقعات مستقبلية بالاعتماد على النماذج المدربة والبيانات التاريخية.")
-    a,b,c=st.columns(3)
-    with a: symbol=st.text_input("العملة","BTC/USDT",key="forecast_symbol")
-    with b: horizon=st.number_input("عدد الفترات المستقبلية",min_value=1,max_value=365,value=30)
-    with c: interval=st.selectbox("وحدة التنبؤ",["يوم","ساعة","أسبوع"])
-    panel_open("إعدادات التنبؤ","حدد العملة والأفق الزمني قبل إنشاء التوقع")
-    st.caption("يجب أن تتفق وحدة الأفق الزمني مع ما تدعمه دالة التنبؤ في طبقة تعلم الآلة.")
-    function_hint("generate_forecast")
-    if st.button("إنشاء التنبؤ",use_container_width=True):
-        result=run_and_display("generate_forecast",symbol=symbol,horizon=int(horizon),interval=interval)
+    page_header(
+        "التنبؤ بالأسعار",
+        "توليد توقع باستخدام نموذج وخصائص جاهزة من مسار تعلم الآلة.",
+    )
+    horizon = st.number_input(
+        "عدد الفترات المستقبلية", min_value=1, max_value=365, value=1, step=1
+    )
+    panel_open("إعدادات التنبؤ", "يتطلب العقد نموذجاً مدرباً وخصائص توافقه")
+    function_hint("forecast_prices")
+
+    model = st.session_state.get("forecast_model")
+    features = st.session_state.get("forecast_features")
+    can_forecast = model is not None and features is not None
+    if not can_forecast:
+        st.info(
+            "لم تُمرر الواجهة نموذجاً وخصائص متوافقة من مسار التدريب بعد. "
+            "لن يتم إنشاء توقع بديل أو وهمي."
+        )
+    if st.button("إنشاء التوقع", disabled=not can_forecast, use_container_width=True):
+        result = run_and_display(
+            "forecast_prices", model=model, features=features, horizon=int(horizon)
+        )
         if result["ok"]:
-            st.session_state["forecast_result"]=result["data"]
+            st.session_state[RESULT_KEY] = result["data"]
     panel_close()
-    panel_open("الرسم البياني للتنبؤ","مقارنة التاريخي بالتوقع المستقبلي")
-    forecast=st.session_state.get("forecast_result")
-    if isinstance(forecast,pd.DataFrame) and not forecast.empty:
-        st.dataframe(forecast,use_container_width=True,hide_index=True)
-        numeric=[c for c in forecast.columns if pd.api.types.is_numeric_dtype(forecast[c])]
-        if numeric: st.line_chart(forecast.set_index(forecast.columns[0])[numeric],use_container_width=True)
-    elif forecast is not None:
-        st.write(forecast)
+
+    panel_open("نتيجة التنبؤ", "آخر نتيجة ناجحة في الجلسة الحالية")
+    forecast = st.session_state.get(RESULT_KEY)
+    if forecast is None:
+        st.info("لا يوجد توقع بعد.")
+    elif isinstance(forecast, pd.DataFrame):
+        st.dataframe(forecast, use_container_width=True, hide_index=True)
+        numeric = [column for column in forecast if pd.api.types.is_numeric_dtype(forecast[column])]
+        if numeric:
+            st.line_chart(forecast[numeric], use_container_width=True)
+    elif isinstance(forecast, dict):
+        st.json(forecast)
     else:
-        st.markdown('<div class="empty">لا يوجد تنبؤ متاح بعد. ستظهر القيم المتوقعة بعد تنفيذ النموذج.</div>',unsafe_allow_html=True)
-    panel_close()
-    panel_open("نطاقات التنبؤ","عرض حدود التوقع وعدم اليقين إذا كانت متاحة")
-    function_hint("get_forecast_intervals")
-    if st.button("تحميل نطاقات التنبؤ",use_container_width=True):
-        run_and_display("get_forecast_intervals",symbol=symbol,horizon=int(horizon))
+        st.write(forecast)
     panel_close()

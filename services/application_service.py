@@ -1,93 +1,180 @@
-"""واجهة موحدة بين صفحات Streamlit ووحدات أعضاء الفريق."""
+"""طبقة الربط بين واجهة Streamlit ووحدات الفريق."""
 from __future__ import annotations
+
+import ast
 import importlib
 import inspect
+import textwrap
+from typing import Any
 
+# يجب أن تبقى هذه المسارات وأسماء الدوال متوافقة مع docs/API_CONTRACTS.md.
 REGISTRY = {
     "data": {
         "label": "مهندس البيانات",
         "functions": {
             "fetch_market_data": ("src.data.data_fetcher", "fetch_market_data"),
-            "fetch_live_prices": ("src.data.data_fetcher", "fetch_live_prices"),
-            "get_supported_symbols": ("src.data.data_fetcher", "get_supported_symbols"),
             "clean_market_data": ("src.data.data_cleaner", "clean_market_data"),
-            "validate_market_data": ("src.data.data_cleaner", "validate_market_data"),
             "save_market_data": ("src.data.database", "save_market_data"),
             "load_market_data": ("src.data.database", "load_market_data"),
-            "export_market_data": ("src.data.database", "export_market_data"),
-        }},
+        },
+    },
     "analysis": {
         "label": "محلل البيانات والخصائص",
         "functions": {
-            "calculate_technical_indicators": ("src.analysis.technical_indicators", "calculate_technical_indicators"),
-            "get_market_summary": ("src.analysis.market_analysis", "get_market_summary"),
-            "analyze_market_trend": ("src.analysis.market_analysis", "analyze_market_trend"),
-            "calculate_volatility": ("src.analysis.market_analysis", "calculate_volatility"),
-            "calculate_returns": ("src.analysis.market_analysis", "calculate_returns"),
-            "run_clustering": ("src.analysis.clustering", "run_clustering"),
-            "get_cluster_profiles": ("src.analysis.clustering", "get_cluster_profiles"),
-        }},
+            "calculate_technical_indicators": (
+                "src.analysis.technical_indicators", "calculate_technical_indicators"
+            ),
+            "analyze_market": ("src.analysis.market_analysis", "analyze_market"),
+            "cluster_market": ("src.analysis.clustering", "cluster_market"),
+        },
+    },
     "ml": {
         "label": "مهندس تعلم الآلة",
         "functions": {
-            "prepare_features": ("src.machine_learning.preprocessing", "prepare_features"),
-            "split_time_series": ("src.machine_learning.preprocessing", "split_time_series"),
-            "scale_features": ("src.machine_learning.preprocessing", "scale_features"),
+            "prepare_training_data": (
+                "src.machine_learning.preprocessing", "prepare_training_data"
+            ),
             "train_models": ("src.machine_learning.model_trainer", "train_models"),
-            "train_model": ("src.machine_learning.model_trainer", "train_model"),
-            "evaluate_models": ("src.machine_learning.model_evaluator", "evaluate_models"),
-            "evaluate_model": ("src.machine_learning.model_evaluator", "evaluate_model"),
-            "get_model_metrics": ("src.machine_learning.model_evaluator", "get_model_metrics"),
-            "generate_forecast": ("src.machine_learning.forecasting", "generate_forecast"),
-            "forecast_price": ("src.machine_learning.forecasting", "forecast_price"),
-            "get_forecast_intervals": ("src.machine_learning.forecasting", "get_forecast_intervals"),
-        }},
+            "evaluate_models": (
+                "src.machine_learning.model_evaluator", "evaluate_models"
+            ),
+            "forecast_prices": ("src.machine_learning.forecasting", "forecast_prices"),
+        },
+    },
 }
 
-def _resolve(module_name, attr):
+
+def _has_not_implemented(function: Any) -> bool:
+    """Return True when the function body explicitly raises NotImplementedError."""
+    try:
+        source = textwrap.dedent(inspect.getsource(function))
+        tree = ast.parse(source)
+    except (OSError, TypeError, SyntaxError):
+        return False
+
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Raise) or node.exc is None:
+            continue
+        expression = node.exc.func if isinstance(node.exc, ast.Call) else node.exc
+        if isinstance(expression, ast.Name) and expression.id == "NotImplementedError":
+            return True
+    return False
+
+
+def _resolve(module_name: str, attribute: str):
     try:
         module = importlib.import_module(module_name)
-    except Exception as exc:
+    except Exception as exc:  # preserve the import error for the UI
         return None, f"تعذر تحميل {module_name}: {type(exc).__name__}: {exc}"
-    fn = getattr(module, attr, None)
-    if not callable(fn):
-        return None, f"الدالة {attr} غير موجودة في {module_name}."
+
+    function = getattr(module, attribute, None)
+    if not callable(function):
+        return None, f"الدالة {attribute} غير موجودة في {module_name}."
+    if _has_not_implemented(function):
+        return None, f"الدالة {attribute} موجودة لكنها لم تُنفذ بعد."
+    return function, None
+
+
+def list_registered_functions() -> list[dict[str, str]]:
+    """Return a flat, inspectable list of registered team API functions."""
+    return [
+        {
+            "member": member_key,
+            "label": member["label"],
+            "name": name,
+            "module": module_name,
+            "attribute": attribute,
+        }
+        for member_key, member in REGISTRY.items()
+        for name, (module_name, attribute) in member["functions"].items()
+    ]
+
+
+def check_function(name: str) -> dict[str, str]:
+    """Report whether a registered API function is implemented and callable."""
+    for member in REGISTRY.values():
+        if name in member["functions"]:
+            module_name, attribute = member["functions"][name]
+            function, error = _resolve(module_name, attribute)
+            if function is not None:
+                status, message = "available", "جاهزة"
+            elif "لم تُنفذ بعد" in (error or ""):
+                status, message = "placeholder", error
+            else:
+                status, message = "missing", error or "الدالة غير متاحة."
+            return {
+                "name": name,
+                "module": module_name,
+                "attribute": attribute,
+                "status": status,
+                "message": message,
+            }
+    return {
+        "name": name,
+        "module": "",
+        "attribute": "",
+        "status": "missing",
+        "message": "الدالة غير مسجلة في عقد الربط.",
+    }
+
+
+def get_team_status() -> dict[str, dict[str, Any]]:
+    """Return implementation status grouped by contributor role."""
+    return {
+        member_key: {
+            "label": member["label"],
+            "functions": [
+                check_function(name) for name in member["functions"]
+            ],
+        }
+        for member_key, member in REGISTRY.items()
+    }
+
+
+def safe_call(name: str, *args, **kwargs) -> dict[str, Any]:
+    """Call a registered function and turn failures into a stable UI result."""
+    registration = next(
+        (
+            (module_name, attribute)
+            for member in REGISTRY.values()
+            for registered_name, (module_name, attribute) in member["functions"].items()
+            if registered_name == name
+        ),
+        None,
+    )
+    if registration is None:
+        return {
+            "ok": False,
+            "status": "missing",
+            "data": None,
+            "message": f"الدالة {name} غير موجودة في سجل الربط.",
+        }
+
+    module_name, attribute = registration
+    function, error = _resolve(module_name, attribute)
+    if function is None:
+        status = "placeholder" if "لم تُنفذ بعد" in (error or "") else "missing"
+        return {"ok": False, "status": status, "data": None, "message": error}
+
     try:
-        source = inspect.getsource(fn)
-    except (OSError, TypeError):
-        source = ""
-    if "raise NotImplementedError" in source or "NotImplementedError()" in source:
-        return None, f"الدالة {attr} موجودة لكنها Placeholder."
-    return fn, None
-
-def check_function(name):
-    for member in REGISTRY.values():
-        if name in member["functions"]:
-            module, attr = member["functions"][name]
-            fn, error = _resolve(module, attr)
-            status = "available" if fn else ("placeholder" if "Placeholder" in (error or "") else "missing")
-            return {"name": name, "module": module, "attribute": attr, "status": status, "message": error or "جاهزة"}
-    return {"name": name, "module": "", "attribute": "", "status": "missing", "message": "الدالة غير مسجلة."}
-
-def get_team_status():
-    output = {}
-    for key, member in REGISTRY.items():
-        output[key] = {"label": member["label"], "functions": [check_function(name) for name in member["functions"]]}
-    return output
-
-def safe_call(name, *args, **kwargs):
-    for member in REGISTRY.values():
-        if name in member["functions"]:
-            module, attr = member["functions"][name]
-            fn, error = _resolve(module, attr)
-            if fn is None:
-                state = "placeholder" if "Placeholder" in (error or "") else "missing"
-                return {"ok": False, "status": state, "data": None, "message": error}
-            try:
-                result = fn(*args, **kwargs)
-                if result is None:
-                    return {"ok": False, "status": "empty", "data": None, "message": "الدالة أعادت None؛ راجع عقد المخرجات."}
-                return {"ok": True, "status": "available", "data": result, "message": "تم تنفيذ العملية بنجاح."}
-            except Exception as exc:
-                return {"ok": False, "status": "runtime_error", "data": None, "message": f"{type(exc).__name__}: {exc}"}
-    return {"ok": False, "status": "missing", "data": None, "message": f"الدالة {name} غير موجودة في سجل الربط."}
+        result = function(*args, **kwargs)
+    except Exception as exc:
+        return {
+            "ok": False,
+            "status": "runtime_error",
+            "data": None,
+            "message": f"{type(exc).__name__}: {exc}",
+        }
+    if result is None:
+        return {
+            "ok": False,
+            "status": "empty",
+            "data": None,
+            "message": "أعادت الدالة None؛ راجع عقد المخرجات.",
+        }
+    return {
+        "ok": True,
+        "status": "available",
+        "data": result,
+        "message": "تم تنفيذ العملية بنجاح.",
+    }

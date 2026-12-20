@@ -1,26 +1,38 @@
+import pandas as pd
 import streamlit as st
-from ui.common import page_header,panel_open,panel_close,run_and_display,function_hint
+
+from ui.common import function_hint, page_header, panel_close, panel_open, run_and_display
+
+DATA_KEY = "market_data_result"
+RESULT_KEY = "market_analysis_result"
+
 
 def render():
-    page_header("تحليل السوق","فهم اتجاهات السوق والعوائد والتقلبات واستخلاص ملخصات قابلة للقياس.")
-    a,b=st.columns(2)
-    with a: symbol=st.text_input("رمز العملة","BTC/USDT",key="ma_symbol")
-    with b: period=st.selectbox("الفترة التحليلية",["7d","30d","90d","180d","1y"])
-    actions=[
-        ("get_market_summary","إنشاء ملخص السوق"),
-        ("analyze_market_trend","تحليل اتجاه السوق"),
-        ("calculate_volatility","حساب التقلب"),
-        ("calculate_returns","حساب العوائد"),
-    ]
-    for i in range(0,len(actions),2):
-        cols=st.columns(2)
-        for col,(fn,label) in zip(cols,actions[i:i+2]):
-            with col:
-                panel_open(label,"تحليل مستقل يمكن تشغيله عند توفر الدالة")
-                function_hint(fn)
-                if st.button(label,key=f"run_{fn}",use_container_width=True):
-                    run_and_display(fn,symbol=symbol,period=period)
-                panel_close()
-    panel_open("ملخص نتائج التحليل","سيتم تجميع مؤشرات الاتجاه والعوائد والتقلب هنا")
-    st.markdown('<div class="empty">بانتظار تنفيذ عمليات التحليل.</div>',unsafe_allow_html=True)
+    page_header(
+        "تحليل السوق",
+        "تحليل البيانات الحالية وإظهار ملخص السوق الناتج عن وحدة التحليل.",
+    )
+    data = st.session_state.get(DATA_KEY)
+    if not isinstance(data, pd.DataFrame) or data.empty:
+        st.info("حمّل بيانات السوق من صفحة «بيانات السوق» أولاً.")
+        return
+
+    panel_open("تحليل السوق", "العقد المعتمد يستقبل DataFrame واحداً")
+    function_hint("analyze_market")
+    if st.button("تنفيذ تحليل السوق", use_container_width=True):
+        result = run_and_display("analyze_market", data=data)
+        if result["ok"]:
+            st.session_state[RESULT_KEY] = result["data"]
+    panel_close()
+
+    panel_open("النتيجة", "آخر نتيجة تحليل في الجلسة الحالية")
+    result = st.session_state.get(RESULT_KEY)
+    if result is None:
+        st.info("لا يوجد تحليل بعد.")
+    elif isinstance(result, pd.DataFrame):
+        st.dataframe(result, use_container_width=True, hide_index=True)
+    elif isinstance(result, dict):
+        st.json(result)
+    else:
+        st.write(result)
     panel_close()

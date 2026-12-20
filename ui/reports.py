@@ -1,27 +1,36 @@
-import streamlit as st
 import pandas as pd
-from ui.common import page_header,panel_open,panel_close,run_and_display,function_hint
+import streamlit as st
+
+from ui.common import page_header, panel_close, panel_open
+
+DATA_KEY = "market_data_result"
+SYMBOL_KEY = "market_data_symbol"
+
 
 def render():
-    page_header("التقارير والتنزيل","تجهيز مخرجات التحليل والتنبؤ وتصدير البيانات لاستخدامها في التقارير.")
-    a,b=st.columns(2)
-    with a: symbol=st.text_input("رمز العملة","BTC/USDT",key="report_symbol")
-    with b: format_type=st.selectbox("صيغة التصدير",["CSV"])
-    panel_open("تصدير بيانات السوق","تنزيل البيانات الخام أو المعالجة بعد توفر دالة التصدير")
-    function_hint("export_market_data")
-    if st.button("تجهيز ملف البيانات",use_container_width=True):
-        result=run_and_display("export_market_data",symbol=symbol,format=format_type.lower())
-        if result["ok"]:
-            data=result["data"]
-            if isinstance(data,pd.DataFrame):
-                csv=data.to_csv(index=False).encode("utf-8-sig")
-                st.download_button("تنزيل CSV",csv,file_name=f"{symbol.replace('/','_')}_market_data.csv",mime="text/csv")
-            elif isinstance(data,(str,bytes)):
-                payload=data.encode("utf-8-sig") if isinstance(data,str) else data
-                st.download_button("تنزيل CSV",payload,file_name=f"{symbol.replace('/','_')}_market_data.csv",mime="text/csv")
-            else:
-                st.warning("صيغة المخرجات الحالية ليست DataFrame أو نص CSV أو bytes. يجب مطابقة عقد التصدير.")
+    page_header(
+        "التقارير والتنزيل",
+        "تنزيل البيانات المحملة بصيغة CSV لاستخدامها في التقارير.",
+    )
+    data = st.session_state.get(DATA_KEY)
+    symbol = st.session_state.get(SYMBOL_KEY, "market_data")
+
+    panel_open("تصدير بيانات السوق", "يُجهز ملف CSV من البيانات الموجودة في الجلسة")
+    if not isinstance(data, pd.DataFrame) or data.empty:
+        st.info("حمّل بيانات السوق من صفحة «بيانات السوق» أولاً.")
+    else:
+        payload = data.to_csv(index=False).encode("utf-8-sig")
+        safe_symbol = str(symbol).replace("/", "_").replace("\\", "_")
+        st.download_button(
+            "تنزيل البيانات CSV",
+            data=payload,
+            file_name=f"{safe_symbol}_market_data.csv",
+            mime="text/csv",
+            use_container_width=True,
+        )
+        st.caption(f"سيتم تنزيل {len(data):,} سجل.")
     panel_close()
-    panel_open("تقرير التحليل والتنبؤ","مكان مخصص لتجميع نتائج التحليل ومقاييس النماذج")
-    st.markdown('<div class="empty">سيتم تفعيل إنشاء التقارير بعد تحديد مخرجات التحليل والتنبؤ النهائية.</div>',unsafe_allow_html=True)
+
+    panel_open("التقارير", "لا ينشئ هذا القسم قيماً تحليلية غير متاحة")
+    st.info("يمكن إضافة تجميع تقارير التحليل بعد اعتماد مخرجات العقود النهائية.")
     panel_close()
